@@ -43,6 +43,13 @@ Manifest V3, JavaScript, HTML и CSS без внешних зависимост�
 node tests/check.cjs
 ```
 
+## Документация
+
+- [История изменений](CHANGELOG.md)
+- [Политика конфиденциальности](PRIVACY.md)
+- [Обоснование разрешений](PERMISSIONS.md)
+- [Публикация расширения](PUBLISHING.md)
+
 ## Авторство
 
 Made by STFG Team
