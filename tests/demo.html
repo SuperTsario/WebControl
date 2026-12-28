@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>WebControl — тестовая страница</title>
+<style>
+ body {font:16px/1.6 system-ui;max-width:760px;margin:40px auto;padding:0 20px;cursor:crosshair}
+ .locked {user-select:none!important;-webkit-user-select:none!important;background:#dde6f5;padding:20px;cursor:none!important}
+ button {padding:8px;cursor:wait!important}
+ input {font:inherit;padding:5px;width:100%}
+ .animated{width:50px;height:50px;background:#2863e6;animation:rotate 1s linear infinite}
+ @keyframes rotate{to{transform:rotate(360deg)}}
+ #bottom{margin-top:110vh}
+</style>
+<h1>Проверка WebControl</h1>
+<p>Страница намеренно запрещает ПКМ, выделение, копирование и вставку. С базовыми настройками расширения все четыре операции должны работать.</p>
+<div class="locked">Попробуйте выделить и скопировать этот текст. ПКМ здесь также должен открываться. Если включить «Стандартный курсор», указатель снова будет виден.</div>
+<p><label>Проверка вставки: <input placeholder="Вставьте сюда скопированный текст"></label></p>
+<p>Кнопка запланирует прокрутку через 3 секунды. Включите запрет автопрокрутки и не взаимодействуйте со страницей до истечения таймера.</p>
+<button id="scroll">Запустить прокрутку через 3 секунды</button>
+<button id="focus">Перевести фокус через 3 секунды</button>
+<p>Анимацию можно остановить соответствующим переключателем расширения.</p>
+<div class="animated" id="animated"></div>
+<p>Попробуйте скрыть этот абзац через интерфейс расширения, затем восстановить его.</p>
+<p id="bottom">Конец страницы.</p>
+<script>
+for (const name of ["contextmenu","selectstart","copy","cut","paste"]) window.addEventListener(name,e=>e.preventDefault(),true);
+window.addEventListener("keydown",e=>{
+  if((e.ctrlKey||e.metaKey)&&["a","c","x","v"].includes(e.key.toLowerCase()))e.preventDefault();
+},true);
+document.querySelector("#scroll").onclick=()=>setTimeout(()=>window.scrollTo(0,document.body.scrollHeight),3000);
+document.querySelector("#focus").onclick=()=>setTimeout(()=>document.querySelector("input").focus(),3000);
+</script>
+</html>

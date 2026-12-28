@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebControl</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="header">
+    <img src="icons/icon48.png" width="36" height="36" alt="">
+    <div><h1>WebControl</h1><p id="host">Загрузка…</p></div>
+    <span id="status" class="status"></span>
+  </header>
+  <nav class="tabs" aria-label="Область настроек">
+    <button id="site-tab" type="button" class="selected">Этот сайт</button>
+    <button id="global-tab" type="button">Все сайты</button>
+  </nav>
+  <main>
+    <section class="master">
+      <label class="master-label" for="master"><span id="master-label">Расширение на этом сайте</span><small id="master-desc"></small></label>
+      <input id="master" class="switch" type="checkbox">
+    </section>
+    <div class="notice" id="notice" hidden></div>
+    <div id="features"></div>
+    <footer>
+      <div class="actions">
+        <button id="pick" type="button">Скрыть элемент</button>
+        <button id="undo" type="button">Отменить скрытие</button>
+      </div>
+      <div class="actions">
+        <button id="permanent" type="button">Блокировать элемент</button>
+        <button id="options" type="button">Правила и настройки</button>
+      </div>
+      <div class="footer-row">
+        <button id="reset" class="link" type="button">Сбросить настройки сайта</button>
+        <span class="version">v0.2.1 · Made by STFG Team</span>
+      </div>
+      <p id="feedback" aria-live="polite"></p>
+    </footer>
+  </main>
+  <script src="settings.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
