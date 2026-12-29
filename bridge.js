@@ -2,6 +2,33 @@
   "use strict";
   let custom = "", applied = [], pending = false, running = false, enabled = false;
   const eventName = "__webcontrol_configuration_01";
+  let zoomObserver = null;
+  const viewportOriginals = new Map();
+  function fixViewport() {
+    document.querySelectorAll('meta[name="viewport" i]').forEach(meta=>{
+      const original = meta.getAttribute("content") || "";
+      const clean = original.split(/[,;]/).map(x=>x.trim()).filter(x=>
+        x && !/^(?:maximum-scale|minimum-scale|user-scalable)\s*=/i.test(x)).join(", ");
+      if (clean !== original && /(?:maximum-scale|minimum-scale|user-scalable)\s*=/i.test(original)) {
+        viewportOriginals.set(meta,{original,clean});
+        meta.setAttribute("content",clean);
+      }
+    });
+  }
+  function setZoom(on) {
+    if(on) {
+      if(zoomObserver) return;
+      zoomObserver = new MutationObserver(fixViewport);
+      zoomObserver.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:["content","name"]});
+      fixViewport();
+    } else {
+      zoomObserver?.disconnect();zoomObserver=null;
+      for(const [meta,{original,clean}] of viewportOriginals) {
+        if(meta.isConnected && meta.getAttribute("content")===clean) meta.setAttribute("content",original);
+      }
+      viewportOriginals.clear();
+    }
+  }
   async function sync() {
     pending = true;
     if (running) return;
@@ -12,9 +39,9 @@
         const data = await chrome.runtime.sendMessage({type:"wc:sync",applied,custom});
         if (!data || data.error) continue;
         applied = data.applied; custom = data.custom || "";
-        if(enabled !== false || data.enabled) { if(data.values.zoom && data.enabled) { const fix=()=>document.querySelectorAll('meta[name="viewport"]').forEach(m=>{const v=m.content.replace(/(?:maximum-scale|minimum-scale|user-scalable)\s*=\s*[^,;]+[,;]?/gi,"");if(v!==m.content)m.content=v;}); fix(); if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",fix,{once:true}); } }
         enabled = data.enabled;
-        if (!enabled) stopPick();
+        setZoom(enabled && data.values.zoom);
+        if (!enabled) {stopPick();while(undo()){}}
         window.dispatchEvent(new CustomEvent(eventName,{detail:JSON.stringify({enabled,values:data.values})}));
       } catch {}
     }
@@ -26,12 +53,12 @@
   window.addEventListener("pageshow",sync);
   sync();
 
-  // Session-only visual hiding with undo; no CSS selectors or page text are stored.
+  // Temporary hiding with undo, or permanent selectors in the domain profile.
   const hidden = [];
   let panel, highlight, picking = false;
-  let target = null, permanent = false;
+  let permanent = false;
   function stopPick() {
-    picking = false; target = null; panel?.remove(); highlight?.remove();
+    picking = false; panel?.remove(); highlight?.remove();
     panel = highlight = null;
   }
   function startPick() {
@@ -41,7 +68,7 @@
     highlight = document.createElement("div");
     highlight.style.cssText = "position:fixed!important;z-index:2147483647!important;pointer-events:none!important;box-sizing:border-box!important;border:2px solid #23b7ff!important;background:#23b7ff26!important;display:none!important;";
     panel = document.createElement("div");
-    panel.textContent = "WebControl: выберите элемент · Esc — отмена";
+    panel.textContent = permanent ? "WebControl: блокировка элемента · Esc — отмена" : "WebControl: скрытие элемента · Esc — отмена";
     panel.style.cssText = "all:initial!important;position:fixed!important;z-index:2147483647!important;left:50%!important;top:12px!important;transform:translateX(-50%)!important;background:#101c30!important;color:white!important;border-radius:10px!important;padding:12px 18px!important;font:14px system-ui!important;pointer-events:none!important;box-shadow:0 4px 20px #0005!important;";
     document.documentElement.append(highlight,panel);
   }
@@ -49,9 +76,8 @@
     if (!picking || !e.isTrusted) return;
     const el = e.target;
     if (!(el instanceof Element) || [document.documentElement,document.body,highlight,panel].includes(el)) {
-      target = null; highlight.style.setProperty("display","none","important");return;
+      highlight.style.setProperty("display","none","important");return;
     }
-    target = el;
     const r = el.getBoundingClientRect();
     for (const [key,value] of Object.entries({display:"block",left:r.left+"px",top:r.top+"px",width:r.width+"px",height:r.height+"px"})) highlight.style.setProperty(key,value,"important");
   },true);
@@ -59,17 +85,17 @@
     if (!picking || !e.isTrusted || e.button !== 0) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (e.type !== "click") return;
-    const el = target || e.target;
+    const el = e.target;
     stopPick();
-    if (!el?.isConnected || !el.style) return;
+    if (!(el instanceof Element) || !el.isConnected || !el.style || [document.documentElement,document.body].includes(el)) return;
     if(permanent){
       const parts=[]; let node=el;
       while(node && node!==document.documentElement){
-        if(node.id){parts.unshift("#"+CSS.escape(node.id));break;}
+        if(node.id && document.querySelectorAll("#"+CSS.escape(node.id)).length===1){parts.unshift("#"+CSS.escape(node.id));break;}
         const siblings=Array.from(node.parentElement?.children||[]).filter(x=>x.localName===node.localName);
         parts.unshift(CSS.escape(node.localName)+":nth-of-type("+(siblings.indexOf(node)+1)+")");node=node.parentElement;
       }
-      if(parts.length) chrome.runtime.sendMessage({type:"wc:hide",selector:parts.join(" > ")});
+      if(parts.length) chrome.runtime.sendMessage({type:"wc:hide",selector:parts.join(" > ")}).catch(()=>{});
       return;
     }
     hidden.push({el,value:el.style.getPropertyValue("display"),priority:el.style.getPropertyPriority("display")});

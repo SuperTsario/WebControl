@@ -22,10 +22,25 @@
 <div class="animated" id="animated"></div>
 <p>Попробуйте скрыть этот абзац через интерфейс расширения, затем восстановить его.</p>
 <p id="bottom">Конец страницы.</p>
+<h2>Проверка буфера обмена</h2>
+<p>Обычное поле: вставка текста должна работать с включённым WebControl.</p>
+<textarea id="plain-paste" placeholder="Тест блокировки текста"></textarea>
+<p>Редактор с обработкой файлов (имитация чата): вставьте изображение из буфера. Должно отобразиться имя или тип файла.</p>
+<div id="rich-paste" contenteditable="true" style="border:1px solid;padding:12px;min-height:44px">Вставьте изображение сюда</div>
+<output id="paste-result"></output>
+<p>Встроенная кнопка копирования должна по-прежнему работать:</p>
+<button id="copy-button">Скопировать тестовый текст</button>
 <script>
-for (const name of ["contextmenu","selectstart","copy","cut","paste"]) window.addEventListener(name,e=>e.preventDefault(),true);
+document.querySelector("#plain-paste").addEventListener("paste",e=>e.preventDefault());
+document.querySelector("#rich-paste").addEventListener("paste",e=>{
+  if(e.clipboardData.files.length){e.preventDefault();document.querySelector("#paste-result").textContent=Array.from(e.clipboardData.files,f=>f.type||f.name).join(", ");}
+});
+document.querySelector("#copy-button").addEventListener("click",()=>navigator.clipboard.writeText("WebControl"));
+</script>
+<script>
+for (const name of ["contextmenu","selectstart","copy","cut","paste"]) window.addEventListener(name,e=>{if(e.target?.id!=="rich-paste")e.preventDefault();},true);
 window.addEventListener("keydown",e=>{
-  if((e.ctrlKey||e.metaKey)&&["a","c","x","v"].includes(e.key.toLowerCase()))e.preventDefault();
+  if((e.ctrlKey||e.metaKey)&&["a","c","x"].includes(e.key.toLowerCase()))e.preventDefault();
 },true);
 document.querySelector("#scroll").onclick=()=>setTimeout(()=>window.scrollTo(0,document.body.scrollHeight),3000);
 document.querySelector("#focus").onclick=()=>setTimeout(()=>document.querySelector("input").focus(),3000);

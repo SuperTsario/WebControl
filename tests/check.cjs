@@ -6,7 +6,7 @@ const manifest=JSON.parse(read("manifest.json"));
 assert.equal(manifest.manifest_version,3);
 assert.equal(manifest.content_scripts[0].world,"MAIN");
 for(const file of [...manifest.content_scripts.flatMap(s=>s.js),...Object.values(manifest.icons),manifest.action.default_popup,manifest.background.service_worker]) assert.ok(fs.existsSync(path.join(root,file)),file);
-for(const file of ["main.js","bridge.js","background.js","settings.js","popup.js"]) new vm.Script(read(file),{filename:file});
+for(const file of ["main.js","bridge.js","background.js","settings.js","popup.js","options.js"]) new vm.Script(read(file),{filename:file});
 const settings=vm.createContext({URL});
 vm.runInContext(read("settings.js"),settings);
 const evalSetting=script=>vm.runInContext(script,settings);
@@ -38,8 +38,12 @@ class Element extends EventTarget {
   set scrollTop(x){this.top=x}
   get scrollLeft(){return this.left||0}
   set scrollLeft(x){this.left=x}
+  requestFullscreen(){actions.push("fullscreen");return Promise.resolve()}
+  webkitRequestFullscreen(){actions.push("webkitFullscreen")}
   requestPointerLock(){actions.push("pointer");return Promise.resolve()}
   hasAttribute(){return false}
+  getAttribute(){return null}
+  closest(){return null}
   querySelectorAll(){return []}
 }
 class HTMLElement extends Element {focus(){actions.push("focus")}}
@@ -50,8 +54,11 @@ class HTMLMediaElement extends HTMLElement {
 class MutationObserver {observe(){} disconnect(){}}
 const window=new EventTarget();
 window.scroll=()=>actions.push("windowScroll");
+window.open=()=>{actions.push("open");return {}};
+window.getSelection=()=>({isCollapsed:true});
+const navigator={userActivation:{isActive:false}};
 const document={querySelectorAll:()=>[],pointerLockElement:null};
-const context=vm.createContext({EventTarget,Event,Element,HTMLElement,HTMLMediaElement,MutationObserver,window,document,performance:{now:()=>clock},DOMException});
+const context=vm.createContext({EventTarget,Event,Element,HTMLElement,HTMLMediaElement,MutationObserver,window,document,navigator,performance:{now:()=>clock},DOMException});
 vm.runInContext(read("main.js"),context);
 function emit(type,props={}){
   const e=new Event(props);
@@ -61,12 +68,40 @@ function emit(type,props={}){
 const set=(values,enabled=true)=>emit("__webcontrol_configuration_01",{detail:JSON.stringify({enabled,values})});
 (async()=>{
   assert.equal(emit("contextmenu").stopped,undefined);
-  set({context:true,selection:true,copy:true,paste:true,scroll:true,focus:true,media:true,pointer:true,unload:true});
-  for(const type of ["contextmenu","selectstart","copy","cut","paste","beforeunload"]){
+  set({context:true,selection:true,copy:true,paste:true,scroll:true,focus:true,media:true,pointer:true,unload:true,popups:true,fullscreen:true,shortcuts:true});
+  for(const type of ["contextmenu","selectstart","beforeunload"]){
     const e=emit(type);assert.equal(e.stopped,true,type);assert.equal(e.prevented,undefined,type);
   }
-  assert.equal(emit("keydown",{key:"c",ctrlKey:true}).stopped,true);
-  assert.equal(emit("keydown",{key:"b",ctrlKey:true}).stopped,undefined);
+  const input=new HTMLElement();Object.assign(input,{localName:"input",type:"text",selectionStart:0,selectionEnd:3});
+  const editor=new HTMLElement();editor.isContentEditable=true;
+  const text={types:["text/plain"],items:[{kind:"string"}],files:[]};
+  const textHTML={types:["text/plain","text/html"],items:[],files:[]};
+  const image={types:["Files"],items:[{kind:"file",type:"image/png"}],files:[{}]};
+  const mixed={types:["text/plain","Files"],items:[{kind:"file"}],files:[{}]};
+  function event(type,target,extra={}){return emit(type,{target,isTrusted:true,...extra});}
+  for(const data of [text,textHTML])assert.equal(event("paste",input,{clipboardData:data}).stopped,true);
+  for(const data of [image,mixed,null,{types:["image/png"]},{types:["text/html"]}])assert.equal(event("paste",input,{clipboardData:data}).stopped,undefined);
+  assert.equal(event("paste",editor,{clipboardData:text}).stopped,undefined);
+  assert.equal(event("paste",editor,{clipboardData:image}).stopped,undefined);
+  assert.equal(event("paste",new HTMLElement(),{clipboardData:text}).stopped,undefined);
+  input.readOnly=true;
+  assert.equal(event("paste",input,{clipboardData:text}).stopped,undefined);
+  input.readOnly=false;
+  for(const type of ["copy","cut"])assert.equal(event(type,input).stopped,true);
+  assert.equal(event("copy",editor).stopped,undefined);
+  assert.equal(event("copy",new HTMLElement()).stopped,undefined);
+  assert.equal(event("keydown",input,{key:"v",ctrlKey:true}).stopped,undefined);
+  assert.equal(event("keydown",editor,{key:"v",ctrlKey:true}).stopped,undefined);
+  assert.equal(event("keydown",input,{key:"c",ctrlKey:true}).stopped,true);
+  assert.equal(event("keydown",editor,{key:"a",ctrlKey:true}).stopped,undefined);
+  assert.equal(event("keydown",input,{key:"a",ctrlKey:true}).stopped,true);
+  assert.equal(event("keydown",input,{key:"b",ctrlKey:true}).stopped,undefined);
+  assert.equal(event("selectstart",editor).stopped,undefined);
+  assert.equal(window.open(),null);
+  const fsEl=new HTMLElement();
+  await assert.rejects(fsEl.requestFullscreen(),{name:"NotAllowedError"});
+  assert.equal(fsEl.webkitRequestFullscreen(),undefined);
+  clock+=2000;
   window.scroll();const el=new HTMLElement();el.scrollTop=70;el.focus();el.scrollIntoView();
   assert.equal(el.scrollTop,0);
   assert.deepEqual(actions,[]);
@@ -82,5 +117,7 @@ const set=(values,enabled=true)=>emit("__webcontrol_configuration_01",{detail:JS
   el.scrollTop=90;assert.equal(el.scrollTop,90);
   await el.requestPointerLock();
   assert.equal(actions.at(-1),"pointer");
+  await fsEl.requestFullscreen();assert.equal(actions.at(-1),"fullscreen");
+  assert.ok(window.open());assert.equal(actions.at(-1),"open");
   console.log("OK: manifest, referenced files, JS syntax, profile rules, mocked page-event and API guards.");
 })().catch(err=>{console.error(err);process.exitCode=1;});

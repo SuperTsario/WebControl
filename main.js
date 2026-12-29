@@ -7,7 +7,7 @@
   const now = performance.now.bind(performance);
   let on = false;
   let cfg = {};
-  let lastAction = -Infinity;
+  let lastAction = -Infinity, lastActivation = -Infinity;
   let autofocusObserver = null;
   const enabled = key => on && cfg[key] === true;
   const recentAction = () => now() - lastAction < 1200;
@@ -16,20 +16,63 @@
     if (keys.some(enabled)) Reflect.apply(stop, e, []);
   };
   for (const type of ["pointerdown", "touchstart", "keydown", "wheel"]) {
-    capture(type, e => { if (e.isTrusted) lastAction = now(); });
+    capture(type, e => { if (e.isTrusted) { lastAction = now(); if (type !== "wheel" && (type !== "keydown" || !e.ctrlKey && !e.metaKey && !e.altKey)) lastActivation = lastAction; } });
   }
   capture("contextmenu", e => allowNative(e, ["context"]));
-  capture("selectstart", e => allowNative(e, ["selection"]));
-  capture("copy", e => allowNative(e, ["copy"]));
-  capture("cut", e => allowNative(e, ["copy"]));
-  capture("paste", e => allowNative(e, ["paste"]));
-  for (const type of ["keydown","keypress","keyup"]) capture(type, e => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return;
+  capture("selectstart", e => { if (!isCustomEditor(eventElement(e))) allowNative(e, ["selection"]); });
+  // Do not swallow rich clipboard data or events needed by web editors.
+  function eventElement(e) {
+    return e.composedPath?.().find(x => x instanceof Element) || e.target || document.activeElement;
+  }
+  function isCustomEditor(el) {
+    return !!(el?.isContentEditable && el?.getAttribute?.("contenteditable") !== "plaintext-only" ||
+      el?.closest?.('[role="textbox"],[role="combobox"],[role="application"],[data-lexical-editor],.monaco-editor,.cm-editor'));
+  }
+  function nativeTextField(el) {
+    return el?.localName === "textarea" ||
+      (el?.localName === "input" && ["text","search","url","tel","email","password","number"].includes(el.type));
+  }
+  function canPasteText(el) {
+    return !isCustomEditor(el) && !el?.disabled && !el?.readOnly &&
+      (nativeTextField(el) || el?.getAttribute?.("contenteditable") === "plaintext-only");
+  }
+  function plainTextPayload(data) {
+    if (!data) return false;
+    const types = Array.from(data.types || [], t => String(t).toLowerCase());
+    // Inspect only MIME types and item kinds, never the clipboard contents.
+    return types.includes("text/plain") &&
+      types.every(t => t === "text/plain" || t === "text/html") &&
+      !(data.files?.length) && !Array.from(data.items || []).some(i => i.kind === "file");
+  }
+  function nativeSelection(el) {
+    if (isCustomEditor(el)) return false;
+    if (nativeTextField(el)) return typeof el.selectionStart === "number" && el.selectionEnd > el.selectionStart;
+    const selection = window.getSelection?.();
+    const anchor = selection?.anchorNode;
+    const anchorElement = anchor?.nodeType === 1 ? anchor : anchor?.parentElement;
+    return !!(selection && !selection.isCollapsed &&
+      !isCustomEditor(anchorElement));
+  }
+  capture("paste", e => {
+    if (enabled("paste") && e.isTrusted && canPasteText(eventElement(e)) && plainTextPayload(e.clipboardData)) {
+      Reflect.apply(stop,e,[]);
+    }
+  });
+  for (const type of ["copy","cut"]) capture(type, e => {
+    const el = eventElement(e);
+    if (enabled("copy") && e.isTrusted && nativeSelection(el) &&
+        (type !== "cut" || nativeTextField(el) || el?.getAttribute?.("contenteditable") === "plaintext-only")) {
+      Reflect.apply(stop,e,[]);
+    }
+  });
+  capture("keydown", e => {
+    if (!e.isTrusted || !(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return;
+    const el = eventElement(e);
+    if (isCustomEditor(el)) return;
     const k = String(e.key).toLowerCase();
-    if (((k === "c" || k === "x") && enabled("copy")) ||
-        (k === "v" && enabled("paste")) ||
-        (k === "a" && (enabled("selection") || enabled("shortcuts"))) ||
-        (["z","y"].includes(k) && enabled("shortcuts"))) Reflect.apply(stop,e,[]);
+    // Ctrl+V is never intercepted: at keydown the clipboard MIME type is unknown.
+    if (((k === "c" || (k === "x" && nativeTextField(el))) && enabled("copy") && nativeSelection(el)) ||
+        (["a","z","y"].includes(k) && enabled("shortcuts"))) Reflect.apply(stop,e,[]);
   });
   capture("beforeunload", e => allowNative(e, ["unload"]));
 
@@ -46,7 +89,8 @@
     } catch {}
   }
   wrap(window,"open",(original,receiver,args)=>enabled("popups") && !navigator.userActivation?.isActive ? null : Reflect.apply(original,receiver,args));
-  for(const key of ["requestFullscreen","webkitRequestFullscreen"]) wrap(Element.prototype,key,(original,receiver,args)=>enabled("fullscreen") ? Promise.reject(new DOMException("WebControl","NotAllowedError")) : Reflect.apply(original,receiver,args));
+  wrap(Element.prototype,"requestFullscreen",(original,receiver,args)=>enabled("fullscreen") ? Promise.reject(new DOMException("WebControl","NotAllowedError")) : Reflect.apply(original,receiver,args));
+  wrap(Element.prototype,"webkitRequestFullscreen",(original,receiver,args)=>enabled("fullscreen") ? undefined : Reflect.apply(original,receiver,args));
   const guarded = key => (original, receiver, args) =>
     enabled(key) && !recentAction() ? undefined : Reflect.apply(original,receiver,args);
   for (const key of ["scroll","scrollTo","scrollBy"]) {
@@ -67,7 +111,7 @@
   if (typeof SVGElement !== "undefined") wrap(SVGElement.prototype,"focus",guarded("focus"));
   const removeAutofocus = root => {
     if (root instanceof Element && root.hasAttribute("autofocus")) root.removeAttribute("autofocus");
-    root.querySelectorAll?.("[autofocus]").forEach(el => el.removeAttribute("autofocus"));
+    root?.querySelectorAll?.("[autofocus]").forEach(el => el.removeAttribute("autofocus"));
   };
   function updateFocus() {
     if (!enabled("focus")) { autofocusObserver?.disconnect(); autofocusObserver = null; return; }
@@ -83,19 +127,20 @@
   }
 
   const mediaAllowed = new WeakSet();
+  const recentActivation = () => now() - lastActivation < 1200;
   const nativePause = HTMLMediaElement.prototype.pause;
   const pause = element => { try {Reflect.apply(nativePause,element,[]);} catch {} };
   wrap(HTMLMediaElement.prototype,"play",(original,receiver,args) => {
-    if (enabled("media") && !recentAction() && !mediaAllowed.has(receiver)) {
+    if (enabled("media") && !recentActivation() && !mediaAllowed.has(receiver)) {
       return Promise.reject(new DOMException("Автовоспроизведение остановлено WebControl", "NotAllowedError"));
     }
-    if (recentAction()) mediaAllowed.add(receiver);
+    if (recentActivation()) mediaAllowed.add(receiver);
     return Reflect.apply(original,receiver,args);
   });
   capture("play", e => {
     const media = e.target;
     if (!(media instanceof HTMLMediaElement)) return;
-    if (recentAction()) mediaAllowed.add(media);
+    if (recentActivation()) mediaAllowed.add(media);
     if (enabled("media") && !mediaAllowed.has(media)) pause(media);
   });
   wrap(Element.prototype,"requestPointerLock",(original,receiver,args) => {

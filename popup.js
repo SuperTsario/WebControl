@@ -15,12 +15,13 @@ function render() {
   $("status").classList.toggle("off", !profile.enabled);
   $("master-label").textContent = local ? "Расширение на этом сайте" : "Расширение на всех сайтах";
   $("master-desc").textContent = local ? "Индивидуальные настройки домена" : "Общий переключатель и настройки по умолчанию";
-  $("master").checked = local ? profile.site?.enabled !== false : data.enabled !== false;
+  $("master").checked = local ? profile.enabled : data.enabled !== false;
+  $("master").disabled = local && data.enabled === false;
   $("notice").hidden = !(local && data.enabled === false) && !!host;
   $("notice").textContent = !host ? "На внутренних страницах браузера расширения не работают." : "Расширение глобально выключено. Включите его во вкладке «Все сайты».";
   $("pick").disabled = !host || !profile.enabled;
   $("permanent").disabled = !host || !profile.enabled;
-  $("undo").disabled = !host;
+  $("undo").disabled = !host || !profile.enabled;
   $("reset").textContent = local ? "Сбросить настройки сайта" : "Сбросить общие настройки";
   $("reset").disabled = local && !profile.site;
   $("features").replaceChildren();
@@ -34,7 +35,7 @@ function render() {
     const label=document.createElement("label");label.className="feature";
     const text=document.createElement("span");text.textContent=f.label;
     const sub=document.createElement("small");sub.textContent=f.desc;text.append(sub);
-    const input=document.createElement("input");input.type="checkbox";input.className="switch";input.checked=values[f.key];
+    const input=document.createElement("input");input.type="checkbox";input.className="switch";input.checked=values[f.key];input.disabled=local ? !profile.enabled : data.enabled===false;
     input.setAttribute("aria-label",f.label);
     input.addEventListener("change",()=>saveSetting(f.key,input.checked,scope));
     label.append(text,input); group.append(label);
@@ -68,6 +69,7 @@ $("site-tab").addEventListener("click",()=>{scope="site";render()});
 $("global-tab").addEventListener("click",()=>{scope="global";render()});
 $("reset").addEventListener("click",()=>{
   const mode=scope;
+  if(mode==="site" && host && data.sites?.[host] && (data.sites[host].hidden?.length || data.sites[host].css) && !window.confirm("Сбросить настройки сайта вместе с сохранёнными правилами скрытия и CSS?")) return;
   change(current=>{
     if(mode==="site" && host){const sites={...current.sites};delete sites[host];return {sites};}
     return {global:{...DEFAULTS},enabled:true};
