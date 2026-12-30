@@ -15,9 +15,10 @@ html.append(body);body.append(el);meta.setAttribute("content","width=device-widt
 const document={documentElement:html,body,createElement:t=>new Element(t),querySelectorAll:s=>s.startsWith("meta")?[meta]:[],readyState:"complete"};
 class MutationObserver {constructor(fn){this.fn=fn;observers.push(this)}observe(){this.active=true}disconnect(){this.active=false}}
 class CustomEvent {constructor(type,props){this.type=type;Object.assign(this,props)}}
-const window={addEventListener:(type,fn)=>{(listeners[type]??=[]).push(fn)},dispatchEvent:e=>messages.push(e)};
+const window={getComputedStyle:e=>({display:e.style.getPropertyValue("display")||"block",position:"static"}),addEventListener:(type,fn)=>{(listeners[type]??=[]).push(fn)},dispatchEvent:e=>messages.push(e)};
 const chrome={runtime:{sendMessage:async m=>{messages.push(m);return m.type==="wc:sync"?state:{ok:true}},onMessage:{addListener:fn=>messageListener=fn}},storage:{onChanged:{addListener:fn=>storageListener=fn}}};
-const context=vm.createContext({document,window,chrome,Element,MutationObserver,CustomEvent,CSS:{escape:x=>x}});
+const context=vm.createContext({document,window,chrome,Element,MutationObserver,CustomEvent,CSS:{escape:x=>x},setTimeout,clearTimeout,URL});
+for(const name of ["ad-filters.js","layout.js"])vm.runInContext(fs.readFileSync(path.join(__dirname,"../"+name),"utf8"),context);
 vm.runInContext(fs.readFileSync(path.join(__dirname,"../bridge.js"),"utf8"),context);
 const tick=()=>new Promise(r=>setImmediate(r));
 function action(type){let result;messageListener({type},{},x=>result=x);return result;}

@@ -1,6 +1,6 @@
 # Политика конфиденциальности WebControl
 
-**Редакция для версии 1.0.4**
+**Редакция для версии 1.0.5**
 **Разработчик:** STFG Team
 
 WebControl — расширение для Chromium, предназначенное для управления поведением веб-страниц. Расширение работает локально в браузере, не требует регистрации и не использует серверную часть STFG Team.
@@ -41,7 +41,7 @@ WebControl не отправляет обработанные данные ил�
 
 # WebControl Privacy Policy
 
-**Version:** 1.0.4
+**Version:** 1.0.5
 **Developer:** STFG Team
 
 WebControl is a Chromium extension that lets users control website behavior. It operates locally, requires no account and does not use a developer-operated backend.

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>WebControl — реклама и сворачивание контейнеров</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:1000px;margin:30px auto;padding:16px;background:#eef2f6}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:20px;margin-bottom:24px}
+.flex{display:flex;gap:20px}.flex>article{flex:0 0 65%;max-width:65%}
+article,aside,.ordinary{background:white;border:1px solid #cbd5e1;border-radius:10px;padding:20px;box-sizing:border-box}
+.ad-banner,.ad-slot,#manual-banner{background:#ffead0;min-height:130px;padding:20px}
+.wrapper{min-height:190px;padding:12px}
+</style>
+</head>
+<body>
+<h1>Проверка рекламы и освобождения места</h1>
+<p>Включите блокировку рекламы для автоматического сворачивания первого блока. Второй блок скрывается вручную. После отмены должна восстановиться исходная ширина статьи.</p>
+<h2>Grid: автоматический рекламный блок</h2>
+<div class="grid">
+  <article>Основной текст должен занимать всю ширину после блокировки рекламной области.</article>
+  <aside><div class="wrapper"><div class="ad-banner">Реклама</div></div></aside>
+</div>
+<h2>Flex: ручное скрытие</h2>
+<div class="flex">
+  <article>Этот текст должен расшириться после выбора элемента «Ручное скрытие».</article>
+  <aside><div class="wrapper"><div id="manual-banner">Ручное скрытие</div></div></aside>
+</div>
+<h2>Защита обычного содержимого</h2>
+<div class="ordinary"><p>Эта надпись должна остаться.</p><div class="ad-slot">Реклама</div><button>Эта кнопка тоже должна остаться.</button></div>
+<p><button id="insert">Добавить динамическую рекламу</button></p><div id="dynamic"></div>
+<script>
+document.getElementById("insert").addEventListener("click",()=>{
+  const el=document.createElement("div");el.className="ad-banner";el.textContent="Динамическая реклама";
+  document.getElementById("dynamic").append(el);
+});
+</script>
+</body>
+</html>

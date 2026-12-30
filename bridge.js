@@ -29,6 +29,46 @@
       viewportOriginals.clear();
     }
   }
+  const hidden = [];
+  let savedHidden = [], adsActive = false, extraDomains = [];
+  const layout = createLayoutController(document, el => window.getComputedStyle(el));
+  let layoutObserver = null, layoutTimer = null;
+  function refreshLayout() {
+    if(layoutTimer!==null){clearTimeout(layoutTimer);layoutTimer=null;}
+    if(!enabled){layout.clear();return;}
+    const targets = new Set(hidden.map(x=>x.el));
+    // Each saved selector is evaluated separately: an invalid rule must not
+    // prevent the other rules or the advertising filter from working.
+    for(const selector of savedHidden) {
+      try {document.querySelectorAll(selector).forEach(el=>targets.add(el));} catch {}
+    }
+    const iframeAds=[];
+    if(adsActive) {
+      document.querySelectorAll(WC_AD_SELECTORS.join(",")).forEach(el=>targets.add(el));
+      document.querySelectorAll("iframe[src]").forEach(el=>{
+        try {
+          const u=new URL(el.getAttribute("src"),document.baseURI);
+          if(wcAdHost(u.hostname,extraDomains)){targets.add(el);iframeAds.push(el);}
+        }catch{}
+      });
+    }
+    layout.update(targets,iframeAds);
+  }
+  function queueLayout() {
+    if(layoutTimer!==null)return;
+    layoutTimer=setTimeout(refreshLayout,200);
+  }
+  function updateLayoutObserver() {
+    const active=enabled && (adsActive || savedHidden.length || hidden.length);
+    if(active && !layoutObserver) {
+      layoutObserver=new MutationObserver(queueLayout);
+      layoutObserver.observe(document,{subtree:true,childList:true,characterData:true,attributes:true,
+        attributeFilter:["class","id","style","src","hidden","data-ad-slot","data-ad-unit","data-adfox-id","data-ad-client"]});
+    } else if(!active && layoutObserver) {
+      layoutObserver.disconnect();layoutObserver=null;
+    }
+    refreshLayout();
+  }
   async function sync() {
     pending = true;
     if (running) return;
@@ -40,21 +80,24 @@
         if (!data || data.error) continue;
         applied = data.applied; custom = data.custom || "";
         enabled = data.enabled;
+        savedHidden = Array.isArray(data.hidden) ? data.hidden : [];
+        adsActive = enabled && data.values.ads === true;
+        extraDomains = Array.isArray(data.blockedDomains) ? data.blockedDomains.filter(x=>typeof x==="string") : [];
         setZoom(enabled && data.values.zoom);
-        if (!enabled) {stopPick();while(undo()){}}
+        if (!enabled) {stopPick();while(undo(false)){}}
+        updateLayoutObserver();
         window.dispatchEvent(new CustomEvent(eventName,{detail:JSON.stringify({enabled,values:data.values})}));
       } catch {}
     }
     running = false;
   }
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && ["global","sites","enabled"].some(k => k in changes)) sync();
+    if (area === "local" && ["global","sites","enabled","blockedDomains"].some(k => k in changes)) sync();
   });
   window.addEventListener("pageshow",sync);
   sync();
 
   // Temporary hiding with undo, or permanent selectors in the domain profile.
-  const hidden = [];
   let panel, highlight, picking = false;
   let permanent = false;
   function stopPick() {
@@ -100,16 +143,18 @@
     }
     hidden.push({el,value:el.style.getPropertyValue("display"),priority:el.style.getPropertyPriority("display")});
     el.style.setProperty("display","none","important");
+    updateLayoutObserver();
   }
   for (const t of ["pointerdown","mousedown","pointerup","mouseup","click"]) window.addEventListener(t,intercept,true);
   window.addEventListener("keydown", e => {
     if (picking && e.key === "Escape") {e.preventDefault();e.stopImmediatePropagation();stopPick();}
   },true);
-  function undo() {
+  function undo(refresh=true) {
     const entry = hidden.pop();
     if (!entry) return false;
     if (entry.value) entry.el.style.setProperty("display",entry.value,entry.priority);
     else entry.el.style.removeProperty("display");
+    if(refresh)updateLayoutObserver();
     return true;
   }
   chrome.runtime.onMessage.addListener((m, _sender, reply) => {
